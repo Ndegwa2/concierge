@@ -199,11 +199,6 @@ export function AppointmentList({
                 <Calendar className="h-4 w-4" />
                 <span>{formatDate(appointment.appointment_date)}</span>
               </div>
-              {appointment.total_amount && (
-                <div className="flex items-center gap-2 text-sm text-slate-600">
-                  <span className="font-medium">KES {Number(appointment.total_amount).toLocaleString()}</span>
-                </div>
-              )}
             </div>
             
             {appointment.vehicle && (

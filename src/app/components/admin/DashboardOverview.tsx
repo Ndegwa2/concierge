@@ -91,16 +91,6 @@ export function DashboardOverview({ onNavigate }: DashboardOverviewProps) {
 
   const statCards = stats ? [
     {
-      title: 'Total Revenue',
-      value: `KES ${stats.total_revenue.toLocaleString()}`,
-      change: `${stats.completed_appointments} completed`,
-      trend: 'up' as const,
-      icon: DollarSign,
-      description: 'all time',
-      section: 'financials',
-      clickable: true
-    },
-    {
       title: 'Total Appointments',
       value: stats.total_appointments.toString(),
       change: `${stats.active_appointments} active`,
@@ -258,9 +248,6 @@ export function DashboardOverview({ onNavigate }: DashboardOverviewProps) {
                       <Badge className={getStatusColor(appointment.status)}>
                         {getStatusLabel(appointment.status)}
                       </Badge>
-                      {appointment.total_amount && (
-                        <p className="text-xs text-slate-500">KES {Number(appointment.total_amount).toLocaleString()}</p>
-                      )}
                     </div>
                   </div>
                 ))}

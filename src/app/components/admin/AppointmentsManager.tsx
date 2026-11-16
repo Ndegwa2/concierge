@@ -53,7 +53,6 @@ export function AppointmentsManager() {
     status: '',
     notes: '',
     appointment_date: '',
-    total_amount: '',
     payment_status: '',
   });
   const [createForm, setCreateForm] = useState({
@@ -61,7 +60,6 @@ export function AppointmentsManager() {
     vehicle_id: '',
     appointment_date: '',
     notes: '',
-    total_amount: '',
   });
 
   const { data: rawAppointments = [], isLoading: loading, error, refetch } = useAllAppointmentsAdmin(statusFilter !== 'all' ? statusFilter : undefined);
@@ -159,7 +157,6 @@ export function AppointmentsManager() {
       status: appointment.status,
       notes: appointment.notes || '',
       appointment_date: appointment.appointment_date ? appointment.appointment_date.slice(0, 16) : '',
-      total_amount: appointment.total_amount?.toString() || '',
       payment_status: appointment.payment_status,
     });
     setEditDialogOpen(true);
@@ -232,7 +229,6 @@ export function AppointmentsManager() {
           status: editForm.status as Appointment['status'],
           notes: editForm.notes,
           appointment_date: editForm.appointment_date ? new Date(editForm.appointment_date).toISOString() : undefined,
-          total_amount: editForm.total_amount ? parseFloat(editForm.total_amount) : undefined,
           payment_status: editForm.payment_status as Appointment['payment_status'],
         },
       });
@@ -255,7 +251,6 @@ export function AppointmentsManager() {
       vehicle_id: '',
       appointment_date: '',
       notes: '',
-      total_amount: '',
     });
     setCreateDialogOpen(true);
   };
@@ -266,13 +261,11 @@ export function AppointmentsManager() {
       return;
     }
     try {
-      const selectedService = services.find(s => s.id === parseInt(createForm.service_id));
       const response = await createMutation.mutateAsync({
         vehicle_id: parseInt(createForm.vehicle_id),
         service_id: parseInt(createForm.service_id),
         appointment_date: new Date(createForm.appointment_date).toISOString(),
         notes: createForm.notes,
-        total_amount: createForm.total_amount ? parseFloat(createForm.total_amount) : (selectedService?.price ?? 0),
       });
       const data = response as { success: boolean; message?: string; data?: { appointment?: { id: number } } };
       if (data.success) {
@@ -304,7 +297,6 @@ export function AppointmentsManager() {
       'Appointment Time',
       'Status',
       'Payment Status',
-      'Total Amount (KES)',
       'Created At',
       'Notes',
     ];
@@ -323,7 +315,6 @@ export function AppointmentsManager() {
         date.toLocaleTimeString(),
         apt.status,
         apt.payment_status,
-        apt.total_amount ? Number(apt.total_amount).toFixed(2) : '0.00',
         apt.created_at ? new Date(apt.created_at).toLocaleString() : '',
         apt.notes ? `"${apt.notes.replace(/"/g, '""')}"` : '',
       ];
@@ -471,7 +462,7 @@ export function AppointmentsManager() {
                     <TableHead>Vehicle</TableHead>
                     <TableHead>Date & Time</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Price</TableHead>
+                    
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -507,9 +498,7 @@ export function AppointmentsManager() {
                           {getStatusLabel(appointment.status)}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-semibold">
-                        {appointment.total_amount ? `KES ${Number(appointment.total_amount).toLocaleString()}` : '-'}
-                      </TableCell>
+                      
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           {canAssign(appointment.status) && (
@@ -581,12 +570,7 @@ export function AppointmentsManager() {
                     {getStatusLabel(selectedAppointment.status)}
                   </Badge>
                 </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-500">Price</p>
-                  <p className="font-medium">
-                    {selectedAppointment.total_amount ? `KES ${Number(selectedAppointment.total_amount).toLocaleString()}` : '-'}
-                  </p>
-                </div>
+                
                 <div>
                   <p className="text-sm font-medium text-slate-500">Payment Status</p>
                   <p className="font-medium capitalize">{selectedAppointment.payment_status}</p>
@@ -644,16 +628,6 @@ export function AppointmentsManager() {
                   type="datetime-local"
                   value={editForm.appointment_date}
                   onChange={(e) => setEditForm({ ...editForm, appointment_date: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="total_amount">Total Amount (KES)</Label>
-                <Input
-                  id="total_amount"
-                  type="number"
-                  step="0.01"
-                  value={editForm.total_amount}
-                  onChange={(e) => setEditForm({ ...editForm, total_amount: e.target.value })}
                 />
               </div>
               <div className="space-y-2">
@@ -820,8 +794,7 @@ export function AppointmentsManager() {
               <Select
                 value={createForm.service_id}
                 onValueChange={(value) => {
-                  const service = services.find(s => s.id === parseInt(value));
-                  setCreateForm({ ...createForm, service_id: value, total_amount: service?.price?.toString() || '' });
+                  setCreateForm({ ...createForm, service_id: value });
                 }}
                 disabled={servicesLoading}
               >
@@ -831,7 +804,7 @@ export function AppointmentsManager() {
                 <SelectContent>
                   {services.map((service) => (
                     <SelectItem key={service.id} value={service.id.toString()}>
-                      {service.name} {service.price ? `- KES ${service.price.toLocaleString()}` : ''}
+                      {service.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -872,20 +845,6 @@ export function AppointmentsManager() {
                 required
                 min={new Date(Date.now() + 3600000).toISOString().slice(0, 16)}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="total_amount">Total Amount (KES)</Label>
-              <Input
-                id="total_amount"
-                type="number"
-                step="0.01"
-                value={createForm.total_amount}
-                onChange={(e) => setCreateForm({ ...createForm, total_amount: e.target.value })}
-                placeholder="Leave empty to use service default price"
-              />
-              <p className="text-xs text-slate-500">
-                Override the service's default price for this appointment. Leave empty to use the default.
-              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="notes">Notes (Optional)</Label>

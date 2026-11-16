@@ -215,11 +215,6 @@ export function CustomerAppointments({ onConfirmReturn, onBookAppointment }: { o
                   </span>
                 </div>
               )}
-              {appointment.total_amount && (
-                <div className="flex items-center gap-2 text-sm font-medium text-slate-900 bg-slate-50 rounded-lg px-3 py-2">
-                  <span>KES {Number(appointment.total_amount).toLocaleString()}</span>
-                </div>
-              )}
             </div>
 
             {appointment.notes && (

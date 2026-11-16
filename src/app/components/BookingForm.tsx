@@ -97,7 +97,7 @@ export function BookingForm({ selectedService, onClose }: BookingFormProps) {
               <SelectContent>
                 {services.map((service) => (
                   <SelectItem key={service.id} value={service.id.toString()}>
-                    {service.name} {service.price ? `- KES ${service.price.toLocaleString()}` : ''}
+                    {service.name}
                   </SelectItem>
                 ))}
               </SelectContent>
