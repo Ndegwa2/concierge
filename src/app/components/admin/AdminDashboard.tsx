@@ -111,7 +111,12 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
     setSidebarOpen(false);
   };
 
-const renderContent = () => {
+  // Render POS terminal full-screen to hide the dashboard navbar
+  if (currentSection === 'pos') {
+    return <POSView mode="admin" />;
+  }
+
+  const renderContent = () => {
         switch (currentSection) {
           case 'overview':
             return <DashboardOverview onNavigate={handleSectionClick} />;
@@ -119,8 +124,6 @@ const renderContent = () => {
             return <AppointmentsManager />;
           case 'concierge-requests':
             return <PendingEmployeesManager />;
-          case 'pos':
-            return <POSView mode="admin" />;
           case 'fleet':
             return <FleetManagement />;
           case 'financials':
@@ -210,7 +213,12 @@ const renderContent = () => {
                         const config = SECTION_CONFIG[sectionId];
                         const Icon = config.icon;
                         const isActive = currentSection === sectionId;
-                        return (
+// Render POS terminal full-screen to hide the dashboard navbar
+  if (currentSection === 'pos') {
+    return <POSView mode="admin" />;
+  }
+
+  return (
                           <button
                             key={sectionId}
                             onClick={() => handleSectionClick(sectionId)}

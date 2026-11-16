@@ -91,6 +91,23 @@ export function EmployeeDashboard({ onLogout }: EmployeeDashboardProps) {
     { id: 'profile', name: 'Profile', icon: User },
   ];
 
+  // Render POS terminal full-screen to hide the dashboard navbar
+  if (currentSection === 'pos') {
+    return (
+      <EmployeePOSTerminal
+        assignmentId={pendingAssignmentId}
+        onClose={() => {
+          setPendingAssignmentId(null);
+          setCurrentSection('functions');
+        }}
+        onBackToAssignments={() => {
+          setPendingAssignmentId(null);
+          setCurrentSection('assignments');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Top Bar */}
@@ -113,7 +130,7 @@ export function EmployeeDashboard({ onLogout }: EmployeeDashboardProps) {
               </div>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-3">
             <div className="text-right hidden sm:block">
               <p className="text-sm font-medium">{employeeData.name}</p>
@@ -148,8 +165,8 @@ export function EmployeeDashboard({ onLogout }: EmployeeDashboardProps) {
                     }}
                     className={`
                       w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-colors
-                      ${isActive 
-                        ? 'bg-slate-900 text-white' 
+                      ${isActive
+                        ? 'bg-slate-900 text-white'
                         : 'text-slate-600 hover:bg-slate-100'
                       }
                     `}
@@ -177,19 +194,6 @@ export function EmployeeDashboard({ onLogout }: EmployeeDashboardProps) {
                 }}
               />
             )}
-            {currentSection === 'pos' && (
-              <EmployeePOSTerminal
-                assignmentId={pendingAssignmentId}
-                onClose={() => {
-                  setPendingAssignmentId(null);
-                  setCurrentSection('functions');
-                }}
-                onBackToAssignments={() => {
-                  setPendingAssignmentId(null);
-                  setCurrentSection('assignments');
-                }}
-              />
-            )}
             {currentSection === 'schedule' && <MySchedule employeeData={employeeData} />}
             {currentSection === 'profile' && <EmployeeProfile employeeData={employeeData} />}
           </div>
@@ -198,7 +202,7 @@ export function EmployeeDashboard({ onLogout }: EmployeeDashboardProps) {
 
       {/* Overlay for mobile */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/50 z-20 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />

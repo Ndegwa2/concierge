@@ -9,8 +9,6 @@ from datetime import datetime, timezone
 
 
 def get_dashboard_stats():
-    current_user = get_current_user()
-    
     total_users = User.query.count()
     total_services = Service.query.count()
     total_vehicles = Vehicle.query.count()
@@ -168,7 +166,6 @@ def create_pos_checkout(data, processed_by_user_id=None, appointment_id=None, cu
 
     invoice_number = _generate_invoice_number(0, datetime.now(timezone.utc))
     invoice = Invoice(
-        invoice_number=invoice_number,
         user_id=customer_user_id,
         appointment_id=appointment_id,
         processed_by_user_id=processed_by_user_id,
@@ -180,6 +177,7 @@ def create_pos_checkout(data, processed_by_user_id=None, appointment_id=None, cu
         payment_method=payment_method,
         notes=notes,
     )
+    invoice.invoice_number = invoice_number
     db.session.add(invoice)
     db.session.flush()
 
@@ -193,10 +191,13 @@ def create_pos_checkout(data, processed_by_user_id=None, appointment_id=None, cu
         )
         db.session.add(line)
 
-    db.session.commit()
-
-    pdf_path = generate_invoice_pdf(None, None, None, None, invoice.invoice_number, invoice=invoice)
+    pdf_path = generate_invoice_pdf(
+        None, None, None, None,
+        invoice_number=invoice.invoice_number,
+        invoice=invoice,
+    )
     invoice.pdf_path = pdf_path
+
     db.session.commit()
 
     if send_email_to_customer and customer_email:
@@ -304,11 +305,22 @@ def update_user_status(user_id, is_active, admin_id):
     old_status = user.is_active
     user.is_active = is_active
     db.session.commit()
-    
+
+    # Deactivating an account must also kill the sessions that are already
+    # open: otherwise a deactivated user keeps using an access/refresh token
+    # they obtained while the account was still active.  Bumping the session
+    # epoch invalidates every token of that user, including refresh tokens
+    # this server never saw.
+    from app.utils.cache import revoke_all_user_tokens
+    if not is_active:
+        revoke_all_user_tokens(user.id)
+
     # Audit log
-    from app.utils.cache import add_jti_to_blocklist
     from app.services.admin.models import AuditLog
-    from flask import request
+    from flask import has_request_context, request
+
+    ip_address = request.remote_addr if has_request_context() else None
+    user_agent = request.headers.get('User-Agent', '')[:255] if has_request_context() else None
     audit = AuditLog(
         user_id=user_id,
         admin_id=admin_id,
@@ -317,8 +329,8 @@ def update_user_status(user_id, is_active, admin_id):
         entity_id=user_id,
         old_values={'is_active': old_status},
         new_values={'is_active': is_active},
-        ip_address=request.remote_addr if request else None,
-        user_agent=request.headers.get('User-Agent', '')[:255] if request else None,
+        ip_address=ip_address,
+        user_agent=user_agent,
         status='success'
     )
     db.session.add(audit)
@@ -346,7 +358,10 @@ def resend_onboarding_email(user_id, admin_id):
     
     # Audit log
     from app.services.admin.models import AuditLog
-    from flask import request
+    from flask import has_request_context, request
+
+    ip_address = request.remote_addr if has_request_context() else None
+    user_agent = request.headers.get('User-Agent', '')[:255] if has_request_context() else None
     audit = AuditLog(
         user_id=user_id,
         admin_id=admin_id,
@@ -354,8 +369,8 @@ def resend_onboarding_email(user_id, admin_id):
         entity_type='User',
         entity_id=user_id,
         new_values={'email': user.email},
-        ip_address=request.remote_addr if request else None,
-        user_agent=request.headers.get('User-Agent', '')[:255] if request else None,
+        ip_address=ip_address,
+        user_agent=user_agent,
         status='success'
     )
     db.session.add(audit)
@@ -400,15 +415,18 @@ def delete_user(user_id, admin_id):
     
     # Audit log
     from app.services.admin.models import AuditLog
-    from flask import request
+    from flask import has_request_context, request
+
+    ip_address = request.remote_addr if has_request_context() else None
+    user_agent = request.headers.get('User-Agent', '')[:255] if has_request_context() else None
     audit = AuditLog(
         admin_id=admin_id,
         action='DELETE_CUSTOMER',
         entity_type='User',
         entity_id=user_id,
         old_values=user_info,
-        ip_address=request.remote_addr if request else None,
-        user_agent=request.headers.get('User-Agent', '')[:255] if request else None,
+        ip_address=ip_address,
+        user_agent=user_agent,
         status='success'
     )
     db.session.add(audit)

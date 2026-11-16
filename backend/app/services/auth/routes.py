@@ -8,6 +8,7 @@ from app.utils.decorators import admin_required, role_required, get_current_user
 from app.utils.cache import (
     cache_get, cache_set, cache_delete_pattern, REDIS_SHORT_TTL,
     add_jti_to_blocklist, revoke_all_user_tokens,
+    get_user_token_epoch, bump_user_token_epoch,
 )
 from app.utils.validation import validate_email, validate_password, validate_phone, validate_name
 from datetime import datetime, timedelta, timezone
@@ -30,6 +31,32 @@ PROFILE_WRITABLE_FIELDS = ('name', 'phone', 'address')
 PROFILE_CREDENTIAL_FIELDS = ('email', 'password')
 
 
+def _current_epoch(user_id) -> int:
+    """Return the session epoch that must be embedded in a new token."""
+    try:
+        return get_user_token_epoch(user_id)
+    except Exception as exc:  # noqa: BLE001 - never block a login
+        logger.warning('Could not read session epoch for user %s: %s', user_id, exc)
+        return 0
+
+
+def issue_tokens(user_id, role='customer'):
+    """Mint an access/refresh token pair carrying the user's session epoch.
+
+    Every token issued by this application embeds the user's current session
+    epoch.  A credential change bumps that epoch, which invalidates all
+    previously issued tokens - including refresh tokens the server never saw -
+    without relying on wall-clock comparisons between the token's ``iat`` and
+    the moment of the change (the ``iat`` claim has only second granularity,
+    so a token minted in the same second as the change would be ambiguous).
+    """
+    epoch = _current_epoch(user_id)
+    claims = {'role': role, 'epoch': epoch}
+    access_token = create_access_token(identity=str(user_id), additional_claims=claims)
+    refresh_token = create_refresh_token(identity=str(user_id), additional_claims=claims)
+    return access_token, refresh_token
+
+
 def _blocklist_refresh_token(refresh_token):
     """Add a refresh token's jti to the blocklist (best effort).
 
@@ -42,6 +69,8 @@ def _blocklist_refresh_token(refresh_token):
         from flask_jwt_extended import decode_token
         decoded = decode_token(refresh_token, allow_expired=True)
         jti = decoded.get('jti')
+        if not jti:
+            return False
         exp = decoded.get('exp')
         now_ts = datetime.now(timezone.utc).timestamp()
         ttl_seconds = max(int(exp - now_ts), 60) if exp else 604800
@@ -51,33 +80,54 @@ def _blocklist_refresh_token(refresh_token):
         return False
 
 
-def _revoke_sessions(user_id, reason):
+def _revoke_sessions(user_id, reason, current_token_user_id=None):
     """Invalidate every token already issued to ``user_id``.
 
     A per-token blocklist can only kill tokens the server has seen; after a
-    password/email change we must also kill refresh tokens stolen earlier, which
-    is what this marker does (see ``app.utils.cache.revoke_all_user_tokens``).
+    password/email change we must also kill refresh tokens stolen earlier,
+    which is what the session epoch does (see
+    ``app.utils.cache.revoke_all_user_tokens``).
+
+    The caller's own access token is additionally blocklisted so that the
+    session that performed the change dies immediately.  That is only correct
+    when the caller *is* the user whose sessions are being revoked: an admin
+    resetting somebody else's password must keep their own session, so the
+    caller is only blocklisted when ``current_token_user_id`` matches
+    ``user_id``.
     """
     revoked = revoke_all_user_tokens(user_id)
+
+    # Blocklist the caller's own access token (when the caller is the user
+    # being revoked) so that the session dies instantly and deterministically.
+    if current_token_user_id is not None and str(current_token_user_id) == str(user_id):
+        try:
+            jwt_data = get_jwt()
+            jti = jwt_data.get('jti')
+            if jti:
+                expires = current_app.config.get('JWT_ACCESS_TOKEN_EXPIRES')
+                ttl = int(expires.total_seconds()) if expires else 1800
+                add_jti_to_blocklist(jti, ttl)
+        except Exception as exc:  # noqa: BLE001 - best-effort, never block the change
+            logger.warning('Could not blocklist current access token jti: %s', exc)
+
     logger.info('Revoked existing sessions for user %s (%s)', user_id, reason)
     return revoked
 
 
 def log_audit(action, entity_type, entity_id, old_values=None, new_values=None, status='success', error_message=None, user_id=None, admin_id=None):
     try:
-        audit = AuditLog(
-            user_id=user_id,
-            admin_id=admin_id,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            old_values=old_values,
-            new_values=new_values,
-            ip_address=request.remote_addr,
-            user_agent=request.headers.get('User-Agent', '')[:255],
-            status=status,
-            error_message=error_message
-        )
+        audit = AuditLog()
+        audit.user_id = user_id
+        audit.admin_id = admin_id
+        audit.action = action
+        audit.entity_type = entity_type
+        audit.entity_id = entity_id
+        audit.old_values = old_values
+        audit.new_values = new_values
+        audit.ip_address = request.remote_addr
+        audit.user_agent = request.headers.get('User-Agent', '')[:255]
+        audit.status = status
+        audit.error_message = error_message
         db.session.add(audit)
         db.session.commit()
     except Exception as e:
@@ -91,7 +141,7 @@ def register():
     try:
         # Support both JSON and multipart/form-data (for onboarding doc uploads)
         if request.content_type and 'multipart/form-data' in request.content_type:
-            data = {
+            data: dict = {
                 'name': request.form.get('name', ''),
                 'email': request.form.get('email', ''),
                 'password': request.form.get('password', ''),
@@ -222,8 +272,7 @@ def register():
                 logger.warning('Failed to queue onboarding email for customer %s: %s', user.id, exc)
 
         if role == 'customer':
-            access_token = create_access_token(identity=str(user.id))
-            refresh_token = create_refresh_token(identity=str(user.id))
+            access_token, refresh_token = issue_tokens(user.id, role)
             
             return jsonify({
                 'success': True,
@@ -297,14 +346,7 @@ def login():
                 'message': 'Account is deactivated. Please contact support.'
             }), 403
 
-        access_token = create_access_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
-        refresh_token = create_refresh_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
+        access_token, refresh_token = issue_tokens(user.id, user.role)
 
         log_audit('LOGIN', 'User', user.id, new_values={'login_method': 'email'}, user_id=user.id)
 
@@ -369,14 +411,7 @@ def employee_login():
                 'message': f'Employee account is {user.employee_profile.status}. Please contact admin.'
             }), 403
 
-        access_token = create_access_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
-        refresh_token = create_refresh_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
+        access_token, refresh_token = issue_tokens(user.id, user.role)
 
         log_audit('LOGIN', 'Employee', user.id, new_values={'login_method': 'employee_portal'}, user_id=user.id)
 
@@ -422,14 +457,7 @@ def admin_login():
                 'message': 'Invalid admin credentials'
             }), 401
 
-        access_token = create_access_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
-        refresh_token = create_refresh_token(
-            identity=str(user.id),
-            additional_claims={'role': user.role}
-        )
+        access_token, refresh_token = issue_tokens(user.id, user.role)
 
         log_audit('LOGIN', 'User', user.id, new_values={'login_method': 'admin_portal'}, user_id=user.id, admin_id=user.id)
 
@@ -475,13 +503,8 @@ def refresh():
         
         add_jti_to_blocklist(jti, ttl_seconds)
         
-        access_token = create_access_token(
-            identity=str(current_user['id']),
-            additional_claims={'role': current_user.get('role', 'customer')}
-        )
-        new_refresh_token = create_refresh_token(
-            identity=str(current_user['id']),
-            additional_claims={'role': current_user.get('role', 'customer')}
+        access_token, new_refresh_token = issue_tokens(
+            current_user['id'], current_user.get('role', 'customer')
         )
         
         return jsonify({
@@ -596,7 +619,7 @@ def change_password():
         # Changing a password must invalidate sessions that were established
         # with the old one - including refresh tokens already in an attacker's
         # hands. The caller is expected to re-authenticate.
-        _revoke_sessions(user.id, 'password change')
+        _revoke_sessions(user.id, 'password change', current_token_user_id=user.id)
 
         log_audit('CHANGE_PASSWORD', 'User', user.id, new_values={'sessions_revoked': True},
                   user_id=user.id, admin_id=user.id if user.is_admin else None)
@@ -622,6 +645,14 @@ def change_password():
 def verify_token():
     try:
         current_user = get_current_user()
+        if not current_user:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid token',
+                'error': 'INVALID_TOKEN'
+            }), 401
+
+
         
         user = User.query.get(current_user['id'])
 
@@ -652,6 +683,14 @@ def verify_token():
 def get_profile():
     try:
         current_user = get_current_user()
+        if not current_user:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid token',
+                'error': 'INVALID_TOKEN'
+            }), 401
+
+
         
         user = User.query.get(current_user['id'])
 
@@ -773,7 +812,7 @@ def update_profile():
         if credentials_changed:
             # Kill every token (including refresh tokens we have never seen) so
             # a hijacked session dies with the credential change.
-            _revoke_sessions(user.id, 'profile credential change')
+            _revoke_sessions(user.id, 'profile credential change', current_token_user_id=user.id)
             log_audit('UPDATE_PROFILE', 'User', user.id,
                       new_values={'credentials_changed': True,
                                   'email_changed': wants_email,
@@ -902,6 +941,14 @@ def create_admin():
 def get_pending_employees():
     try:
         current_user = get_current_user()
+        if not current_user:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid token',
+                'error': 'INVALID_TOKEN'
+            }), 401
+
+
         
         if current_user['role'] not in ['admin', 'super_admin']:
             return jsonify({
@@ -953,6 +1000,14 @@ def get_pending_employees():
 def approve_employee(user_id):
     try:
         current_user = get_current_user()
+        if not current_user:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid token',
+                'error': 'INVALID_TOKEN'
+            }), 401
+
+
         
         if current_user['role'] not in ['admin', 'super_admin']:
             return jsonify({
@@ -1024,19 +1079,24 @@ def approve_employee(user_id):
         }), 500
 
 
-def _reset_user_password(user, new_password):
+def _reset_user_password(user, new_password, current_token_user_id=None):
     """Validate and apply a new password to a User record.
 
     Also revokes every token already issued to the account: a password reset is
     the canonical "someone may have had access" signal, so every existing
     session (access *and* refresh) must stop working.
+
+    ``current_token_user_id`` is the id of the caller performing the reset.
+    It is forwarded to :func:`_revoke_sessions` so that only the caller's own
+    token is blocklisted when the caller is the user being reset - an admin
+    resetting somebody else's password keeps their own session.
     """
     pwd_valid, pwd_msg = validate_password(new_password)
     if not pwd_valid:
         return None, pwd_msg
     user.set_password(new_password)
     db.session.commit()
-    _revoke_sessions(user.id, 'password reset')
+    _revoke_sessions(user.id, 'password reset', current_token_user_id=current_token_user_id)
     return True, None
 
 
@@ -1075,7 +1135,7 @@ def reset_own_password():
                 'message': 'Current password is incorrect'
             }), 401
 
-        ok, err = _reset_user_password(user, new_password)
+        ok, err = _reset_user_password(user, new_password, current_token_user_id=user.id)
         if not ok:
             return jsonify({'success': False, 'message': err}), 400
 
@@ -1121,7 +1181,10 @@ def admin_reset_user_password(user_id):
                 'message': 'User not found'
             }), 404
 
-        ok, err = _reset_user_password(user, new_password)
+        ok, err = _reset_user_password(
+            user, new_password,
+            current_token_user_id=current_user['id'] if current_user else None,
+        )
         if not ok:
             return jsonify({'success': False, 'message': err}), 400
 
@@ -1170,6 +1233,14 @@ def admin_reset_user_password(user_id):
 def update_employee_status(user_id):
     try:
         current_user = get_current_user()
+        if not current_user:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid token',
+                'error': 'INVALID_TOKEN'
+            }), 401
+
+
         
         if current_user['role'] not in ['admin', 'super_admin']:
             return jsonify({

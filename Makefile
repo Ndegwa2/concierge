@@ -1,4 +1,5 @@
-.PHONY: help build up down restart logs shell-backend shell-nginx clean migrate
+.PHONY: help build up down restart logs shell-backend shell-nginx clean migrate \
+        local-up local-down local-restart local-status local-logs
 
 # Default target
 help: ## Show this help message
@@ -102,4 +103,25 @@ setup: ## Initial setup - create .env and generate secrets
 	@echo "Generate secrets with:"
 	@echo "  SECRET_KEY: python -c \"import secrets; print(secrets.token_hex(32))\""
 	@echo "  JWT_SECRET_KEY: python -c \"import secrets; print(secrets.token_hex(32))\""
+
+# ---------------------------------------------------------------------------
+# Local (no Docker) workflow.
+# Runs the backend, Celery worker/beat and the Vite dev server directly on the
+# host, against the local PostgreSQL and Redis instances.
+# ---------------------------------------------------------------------------
+local-up: ## Start all services locally (no Docker)
+	@./scripts/local-services.sh start
+
+local-down: ## Stop all locally running services
+	@./scripts/local-services.sh stop
+
+local-restart: ## Restart all locally running services
+	@./scripts/local-services.sh restart
+
+local-status: ## Show status of all locally running services
+	@./scripts/local-services.sh status
+
+local-logs: ## Tail logs of all locally running services
+	@./scripts/local-services.sh logs
+
 	@echo "  ENCRYPTION_KEY: python -c \"import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())\""

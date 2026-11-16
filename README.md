@@ -124,6 +124,36 @@ The API will be available at `http://localhost:5000`
 docker-compose up --build
 ```
 
+#### Local Mode (no Docker)
+
+Runs the backend, the Celery worker and beat scheduler, and the Vite dev
+server directly on the host against a local PostgreSQL and Redis. PostgreSQL
+and Redis must already be running (e.g. `sudo systemctl start postgresql redis-server`).
+
+```bash
+make local-up       # or: ./scripts/local-services.sh start
+make local-status   # or: ./scripts/local-services.sh status
+make local-logs     # or: ./scripts/local-services.sh logs
+make local-down     # or: ./scripts/local-services.sh stop
+```
+
+| Service | URL | PID file | Log file |
+| --- | --- | --- | --- |
+| Backend (Flask) | http://localhost:5000 | `logs/backend.pid` | `logs/backend.log` |
+| Celery worker | – | `logs/celery-worker.pid` | `logs/celery-worker.log` |
+| Celery beat | – | `logs/celery-beat.pid` | `logs/celery-beat.log` |
+| Frontend (Vite) | http://localhost:5173 | `logs/frontend.pid` | `logs/frontend.log` |
+
+Health checks:
+
+```bash
+curl http://localhost:5000/api/health
+curl http://localhost:5000/api/health/db
+```
+
+The Vite dev server proxies `/api` to `http://localhost:5000`, so the frontend
+only ever talks to the backend on port 5000.
+
 ## Project Structure
 
 ```

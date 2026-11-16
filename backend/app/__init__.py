@@ -202,7 +202,7 @@ def create_app(config_class=None):
     limiter.init_app(app)
     
     # JWT configuration with token blocklist callback (Redis-backed).
-    # Checks the per-token blocklist *and* the per-user revocation marker, so a
+    # Checks the per-token blocklist *and* the per-user session epoch, so a
     # password/email change or "log out everywhere" also kills refresh tokens
     # that this server never saw (a per-jti blocklist alone cannot).
     from app.utils.cache import is_token_revoked
@@ -212,6 +212,7 @@ def create_app(config_class=None):
             jwt_payload.get('jti'),
             user_id=jwt_payload.get('sub'),
             issued_at=jwt_payload.get('iat'),
+            token_epoch=jwt_payload.get('epoch'),
         )
     
     # Email configuration

@@ -6,7 +6,7 @@ from app.services.employees.models import Employee, EmployeeDocument, EmployeeTi
 from app.services.appointments.models import Appointment, Assignment
 from app.services.catalog.models import Service
 from app.utils.decorators import admin_required, employee_required, role_required, get_current_user
-from app.utils.cache import cache_get, cache_set, cache_delete_pattern, REDIS_SHORT_TTL, REDIS_LONG_TTL
+from app.utils.cache import cache_get, cache_set, cache_delete, cache_delete_pattern, REDIS_SHORT_TTL, REDIS_LONG_TTL
 from .service import (
     register_employee as svc_register_employee,
     get_all_employees_query,

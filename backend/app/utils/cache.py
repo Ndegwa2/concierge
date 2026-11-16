@@ -218,6 +218,60 @@ def get_cache_key(prefix: str, *args) -> str:
 
 BLOCKLIST_PREFIX = "bl:jti:"
 USER_REVOCATION_PREFIX = "bl:user:"
+USER_EPOCH_PREFIX = "bl:epoch:"
+
+
+def get_user_token_epoch(user_id) -> int:
+    """Return the current session *epoch* of ``user_id``.
+
+    The epoch is a monotonically increasing integer that is embedded in every
+    token this server issues (see ``app.services.auth.routes.issue_tokens``).
+    A credential change bumps the epoch, which invalidates every token that
+    still carries an older epoch - including refresh tokens the server never
+    saw, which a per-``jti`` blocklist cannot express.
+
+    Unlike a timestamp comparison this is *exact*: there is no
+    wall-clock-granularity ambiguity, so a token minted in the same second as
+    the credential change is unambiguously older (and therefore revoked) while
+    a token minted after it is unambiguously newer (and therefore valid).
+
+    Returns 0 when the user has never had a credential change.
+    """
+    key = f"{USER_EPOCH_PREFIX}{user_id}"
+    r = get_redis()
+    try:
+        if r is not None:
+            value = r.get(key)
+            return int(value) if value is not None else 0
+    except Exception as e:
+        logger.warning(f"User epoch lookup error for user {user_id}: {e}")
+    value = _fallback_get(key)
+    try:
+        return int(value) if value is not None else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def bump_user_token_epoch(user_id) -> int:
+    """Invalidate every token of ``user_id`` by bumping its session epoch.
+
+    Returns the new epoch.  The key is kept **without** an expiry: resetting
+    it back to 0 would silently re-validate tokens that were revoked by an
+    earlier credential change.
+    """
+    key = f"{USER_EPOCH_PREFIX}{user_id}"
+    r = get_redis()
+    try:
+        if r is not None:
+            return int(r.incr(key))
+    except Exception as e:
+        logger.warning(f"User epoch bump error for user {user_id}: {e}")
+
+    # Fallback path (no Redis): emulate INCR on the in-memory store.
+    current = get_user_token_epoch(user_id)
+    new_epoch = current + 1
+    _fallback_set(key, new_epoch, 0)
+    return new_epoch
 
 
 def add_jti_to_blocklist(jti: str, ttl_seconds: int) -> bool:
@@ -247,12 +301,32 @@ def revoke_all_user_tokens(user_id, issued_before: Optional[float] = None,
     """Invalidate **every** token a user already holds.
 
     Used after credential changes (password reset, email change, logout
-    everywhere). Tokens carry an ``iat`` claim; any token issued at or before
-    this marker is treated as revoked by :func:`is_token_revoked`, so refresh
-    tokens stolen before a password change stop working - something a
-    per-``jti`` blocklist cannot express, because the server never saw the
-    attacker's token.
+    everywhere).  Two mechanisms are applied:
+
+    1. **Session epoch** (primary).  The user's epoch is bumped, so every
+       token carrying an older epoch stops working - including refresh tokens
+       stolen before a password change, which a per-``jti`` blocklist cannot
+       express because the server never saw the attacker's token.  The epoch
+       is an exact integer counter, so there is no wall-clock granularity
+       ambiguity: a token minted in the same second as the change is
+       unambiguously older and is revoked.
+
+    2. **Timestamp marker** (legacy fallback).  Tokens that carry no epoch
+       claim were issued by a previous version of the application; they are
+       matched against this marker instead.  The marker is stored with
+       sub-second precision while a JWT ``iat`` is an integer number of
+       seconds, so ``iat <= marker`` means "issued at or before the change".
     """
+    revoked = True
+
+    # 1. Bump the session epoch (primary mechanism).
+    try:
+        bump_user_token_epoch(user_id)
+    except Exception as e:  # noqa: BLE001 - best-effort, never block the change
+        logger.warning(f"Could not bump session epoch for user {user_id}: {e}")
+        revoked = False
+
+    # 2. Write the legacy timestamp marker (fallback for epoch-less tokens).
     marker = float(issued_before if issued_before is not None else time.time())
     key = f"{USER_REVOCATION_PREFIX}{user_id}"
     r = get_redis()
@@ -263,12 +337,13 @@ def revoke_all_user_tokens(user_id, issued_before: Optional[float] = None,
             existing = r.get(key)
             if existing is None or float(existing) < marker:
                 r.set(key, marker, ex=ttl_seconds)
-            return True
-        _fallback_set(key, marker, ttl_seconds)
-        return True
+        else:
+            _fallback_set(key, marker, ttl_seconds)
     except Exception as e:
         logger.warning(f"User token revocation error for user {user_id}: {e}")
-        return False
+        revoked = False
+
+    return revoked
 
 
 def user_tokens_revoked_at(user_id) -> Optional[float]:
@@ -283,19 +358,45 @@ def user_tokens_revoked_at(user_id) -> Optional[float]:
     return float(value) if value is not None else None
 
 
-def is_token_revoked(jti: str, user_id=None, issued_at=None) -> bool:
+def is_token_revoked(jti: str, user_id=None, issued_at=None, token_epoch=None) -> bool:
     """Single entry point used by the JWT ``token_in_blocklist_loader``.
 
-    Checks both the per-token blocklist and the per-user revocation marker in
-    one call so authenticated requests cost a single cache round trip.
+    Checks the per-token blocklist and the per-user session epoch in one call
+    so authenticated requests cost a single cache round trip.
+
+    ``token_epoch`` is the session epoch that was embedded in the token when it
+    was issued.  A token whose epoch is lower than the user's current epoch was
+    minted before a credential change and is therefore revoked.
+
+    Tokens that carry no epoch claim were issued by a previous version of the
+    application.  For those we fall back to the legacy timestamp marker, so
+    they are still revoked after a credential change, and they keep working
+    until the marker is written.
     """
     if is_jti_revoked(jti):
         return True
-    if user_id is not None:
-        revoked_at = user_tokens_revoked_at(user_id)
-        if revoked_at is not None and issued_at is not None:
-            try:
-                return float(issued_at) <= float(revoked_at)
-            except (TypeError, ValueError):
-                return False
+
+    if user_id is None:
+        return False
+
+    current_epoch = get_user_token_epoch(user_id)
+
+    if token_epoch is not None:
+        try:
+            return int(token_epoch) < current_epoch
+        except (TypeError, ValueError):
+            return False
+
+    # Legacy token (no epoch claim): fall back to the timestamp marker.
+    revoked_at = user_tokens_revoked_at(user_id)
+    if revoked_at is not None and issued_at is not None:
+        try:
+            # The marker is a float with sub-second precision while the JWT
+            # ``iat`` is an integer number of seconds, so ``iat <= marker``
+            # means "issued at or before the credential change".  A token
+            # minted in the same second as the change is therefore revoked,
+            # which is the safe direction: the user must re-authenticate.
+            return float(issued_at) <= float(revoked_at)
+        except (TypeError, ValueError):
+            return False
     return False
