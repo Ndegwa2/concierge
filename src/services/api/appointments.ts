@@ -29,6 +29,7 @@ export const appointmentsApi = {
     service_id: number;
     appointment_date: string;
     notes?: string;
+    total_amount?: number;
   }): Promise<ApiResponse<{ appointment: Appointment }>> {
     return apiClient.request('/appointments/', {
       method: 'POST',

@@ -123,24 +123,29 @@ def create_appointment(current_user, data):
     if not vehicle:
         raise ValueError('Vehicle not found')
     
-    if vehicle.user_id != current_user['id']:
+    is_admin = current_user['role'] in ('admin', 'super_admin')
+    if not is_admin and vehicle.user_id != current_user['id']:
         raise ValueError('Unauthorized access to vehicle')
     
     service = Service.query.get(data['service_id'])
     if not service or not service.is_active:
         raise ValueError('Service not found or inactive')
     
-    total_amount = float(service.price) if service.price else 0.0
+    if is_admin and 'total_amount' in data and data['total_amount'] is not None:
+        total_amount = float(data['total_amount'])
+    else:
+        total_amount = float(service.price) if service.price else 0.0
+    
     discount_code = data.get('discount_code')
     discount_amount = 0.0
     
-    if discount_code:
+    if discount_code and not is_admin:
         discount_amount, total_amount, discount_error = apply_discount_safely(discount_code, total_amount)
         if discount_error:
             raise ValueError(discount_error)
     
     appointment = Appointment()
-    appointment.user_id = current_user['id']
+    appointment.user_id = vehicle.user_id if is_admin else current_user['id']
     appointment.vehicle_id = data['vehicle_id']
     appointment.service_id = data['service_id']
     appointment.appointment_date = appointment_date
@@ -242,6 +247,7 @@ def update_appointment(appointment_id, current_user, data):
         raise ValueError('Unauthorized access')
 
     original_status = appointment.status
+    is_admin = current_user['role'] in ('admin', 'super_admin')
     
     if 'vehicle_id' in data:
         vehicle = Vehicle.query.get(data['vehicle_id'])
@@ -272,6 +278,12 @@ def update_appointment(appointment_id, current_user, data):
     if 'status' in data:
         appointment.status = data['status']
     
+    if is_admin and 'total_amount' in data and data['total_amount'] is not None:
+        appointment.total_amount = float(data['total_amount'])
+    
+    if is_admin and 'payment_status' in data:
+        appointment.payment_status = data['payment_status']
+
     db.session.commit()
     return appointment, original_status
 

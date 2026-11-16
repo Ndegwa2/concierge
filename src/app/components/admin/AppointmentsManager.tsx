@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, Filter, Download, Eye, Edit, Trash2, Phone, Mail, Loader2, UserPlus, CheckCircle2, FileText } from 'lucide-react';
+import { Search, Filter, Download, Eye, Edit, Trash2, Phone, Mail, Loader2, UserPlus, CheckCircle2, FileText, Plus } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/app/components/ui/card';
 import { Input } from '@/app/components/ui/input';
 import { Button } from '@/app/components/ui/button';
@@ -27,7 +27,7 @@ import {
 import { Textarea } from '@/app/components/ui/textarea';
 import { Label } from '@/app/components/ui/label';
 import { toast } from 'sonner';
-import { useAllAppointmentsAdmin, useUpdateAppointment, useCancelAppointment, useAssignEmployee, useEmployees } from '@/hooks/useApi';
+import { useAllAppointmentsAdmin, useUpdateAppointment, useCancelAppointment, useAssignEmployee, useEmployees, useCreateAppointment, useServices, useVehicles } from '@/hooks/useApi';
 import type { Appointment, User, Vehicle, Service } from '@/services/api';
 
 interface AppointmentRow extends Appointment {
@@ -46,6 +46,7 @@ export function AppointmentsManager() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [assignDialogOpen, setAssignDialogOpen] = useState(false);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
   const [assignNotes, setAssignNotes] = useState('');
   const [editForm, setEditForm] = useState({
@@ -55,12 +56,22 @@ export function AppointmentsManager() {
     total_amount: '',
     payment_status: '',
   });
+  const [createForm, setCreateForm] = useState({
+    service_id: '',
+    vehicle_id: '',
+    appointment_date: '',
+    notes: '',
+    total_amount: '',
+  });
 
   const { data: rawAppointments = [], isLoading: loading, error, refetch } = useAllAppointmentsAdmin(statusFilter !== 'all' ? statusFilter : undefined);
   const updateMutation = useUpdateAppointment();
   const cancelMutation = useCancelAppointment();
   const assignMutation = useAssignEmployee();
+  const createMutation = useCreateAppointment();
   const { data: activeEmployees = [], isLoading: employeesLoading } = useEmployees('active');
+  const { data: services = [], isLoading: servicesLoading } = useServices();
+  const { data: vehicles = [], isLoading: vehiclesLoading } = useVehicles();
 
   const appointments: AppointmentRow[] = (rawAppointments || []).map((apt: Appointment) => {
     const customer = apt.customer as User | undefined;
@@ -178,15 +189,15 @@ export function AppointmentsManager() {
         employeeId: Number(selectedEmployeeId),
         notes: assignNotes.trim() || undefined,
       });
-      if (response.success) {
+      const data = response as { success: boolean; message?: string };
+      if (data.success) {
         toast.success('Employee assigned — customer, admin, and employee have been notified.');
-        window.dispatchEvent(new CustomEvent('appointment:status-changed', { detail: { appointmentId: selectedAppointment.id } }));
         setAssignDialogOpen(false);
         setSelectedAppointment(null);
         setSelectedEmployeeId('');
         setAssignNotes('');
       } else {
-        toast.error(response.message || 'Failed to assign employee');
+        toast.error(data.message || 'Failed to assign employee');
       }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to assign employee');
@@ -199,13 +210,13 @@ export function AppointmentsManager() {
     if (!selectedAppointment) return;
     try {
       const response = await cancelMutation.mutateAsync(selectedAppointment.id);
-      if (response.success) {
+      const data = response as { success: boolean; message?: string };
+      if (data.success) {
         toast.success('Appointment deleted successfully');
-        window.dispatchEvent(new CustomEvent('appointment:status-changed', { detail: { appointmentId: selectedAppointment.id } }));
         setDeleteDialogOpen(false);
         setSelectedAppointment(null);
       } else {
-        toast.error(response.message || 'Failed to delete appointment');
+        toast.error(data.message || 'Failed to delete appointment');
       }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete appointment');
@@ -225,10 +236,9 @@ export function AppointmentsManager() {
           payment_status: editForm.payment_status as Appointment['payment_status'],
         },
       });
-      if (response.success) {
+      const data = response as { success: boolean; message?: string };
+      if (data.success) {
         toast.success('Appointment updated successfully');
-        // Dispatch global event for real-time cache invalidation
-        window.dispatchEvent(new CustomEvent('appointment:status-changed', { detail: { appointmentId: selectedAppointment.id } }));
         setEditDialogOpen(false);
         setSelectedAppointment(null);
       } else {
@@ -236,6 +246,43 @@ export function AppointmentsManager() {
       }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update appointment');
+    }
+  };
+
+  const handleCreate = () => {
+    setCreateForm({
+      service_id: '',
+      vehicle_id: '',
+      appointment_date: '',
+      notes: '',
+      total_amount: '',
+    });
+    setCreateDialogOpen(true);
+  };
+
+  const submitCreate = async () => {
+    if (!createForm.service_id || !createForm.vehicle_id || !createForm.appointment_date) {
+      toast.error('Please fill in all required fields');
+      return;
+    }
+    try {
+      const selectedService = services.find(s => s.id === parseInt(createForm.service_id));
+      const response = await createMutation.mutateAsync({
+        vehicle_id: parseInt(createForm.vehicle_id),
+        service_id: parseInt(createForm.service_id),
+        appointment_date: new Date(createForm.appointment_date).toISOString(),
+        notes: createForm.notes,
+        total_amount: createForm.total_amount ? parseFloat(createForm.total_amount) : (selectedService?.price ?? 0),
+      });
+      const data = response as { success: boolean; message?: string; data?: { appointment?: { id: number } } };
+      if (data.success) {
+        toast.success('Appointment created successfully');
+        setCreateDialogOpen(false);
+      } else {
+        toast.error(data.message || 'Failed to create appointment');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create appointment');
     }
   };
 
@@ -277,7 +324,7 @@ export function AppointmentsManager() {
         apt.status,
         apt.payment_status,
         apt.total_amount ? Number(apt.total_amount).toFixed(2) : '0.00',
-        new Date(apt.created_at).toLocaleString(),
+        apt.created_at ? new Date(apt.created_at).toLocaleString() : '',
         apt.notes ? `"${apt.notes.replace(/"/g, '""')}"` : '',
       ];
     });
@@ -341,7 +388,7 @@ export function AppointmentsManager() {
         <div>
           <h1 className="text-3xl font-bold mb-2">Appointments Manager</h1>
           <p className="text-red-600">{error instanceof Error ? error.message : String(error)}</p>
-          <Button onClick={refetch} className="mt-4">Retry</Button>
+          <Button onClick={() => refetch()} className="mt-4">Retry</Button>
         </div>
       </div>
     );
@@ -388,7 +435,7 @@ export function AppointmentsManager() {
               <FileText className="h-4 w-4 mr-2" />
               Export CSV
             </Button>
-            <Button variant="outline" onClick={refetch}>
+            <Button variant="outline" onClick={() => refetch()}>
               <Download className="h-4 w-4 mr-2" />
               Refresh
             </Button>
@@ -404,6 +451,10 @@ export function AppointmentsManager() {
               <CardTitle>All Appointments</CardTitle>
               <CardDescription>{filteredAppointments.length} appointments found</CardDescription>
             </div>
+            <Button onClick={handleCreate}>
+              <Plus className="h-4 w-4 mr-2" />
+              Create Appointment
+            </Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -542,7 +593,7 @@ export function AppointmentsManager() {
                 </div>
                 <div>
                   <p className="text-sm font-medium text-slate-500">Created</p>
-                  <p className="font-medium">{new Date(selectedAppointment.created_at).toLocaleString()}</p>
+                  <p className="font-medium">{selectedAppointment.created_at ? new Date(selectedAppointment.created_at).toLocaleString() : 'N/A'}</p>
                 </div>
               </div>
               {selectedAppointment.notes && (
@@ -753,6 +804,111 @@ export function AppointmentsManager() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Create Appointment Dialog */}
+      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Create New Appointment</DialogTitle>
+            <DialogDescription>
+              Book a service appointment for a customer
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="service">Service</Label>
+              <Select
+                value={createForm.service_id}
+                onValueChange={(value) => {
+                  const service = services.find(s => s.id === parseInt(value));
+                  setCreateForm({ ...createForm, service_id: value, total_amount: service?.price?.toString() || '' });
+                }}
+                disabled={servicesLoading}
+              >
+                <SelectTrigger id="service">
+                  <SelectValue placeholder={servicesLoading ? "Loading services..." : "Select a service"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {services.map((service) => (
+                    <SelectItem key={service.id} value={service.id.toString()}>
+                      {service.name} {service.price ? `- KES ${service.price.toLocaleString()}` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="vehicle">Vehicle</Label>
+              <Select
+                value={createForm.vehicle_id}
+                onValueChange={(value) => setCreateForm({ ...createForm, vehicle_id: value })}
+                disabled={vehiclesLoading}
+              >
+                <SelectTrigger id="vehicle">
+                  <SelectValue placeholder={vehiclesLoading ? "Loading vehicles..." : "Select a vehicle"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {vehicles.length === 0 ? (
+                    <div className="p-2 text-sm text-slate-500">
+                      No vehicles registered.
+                    </div>
+                  ) : (
+                    vehicles.map((vehicle) => (
+                      <SelectItem key={vehicle.id} value={vehicle.id.toString()}>
+                        {vehicle.year} {vehicle.make} {vehicle.model} {vehicle.license_plate ? `(${vehicle.license_plate})` : ''}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="appointment_date">Date & Time</Label>
+              <Input
+                id="appointment_date"
+                type="datetime-local"
+                value={createForm.appointment_date}
+                onChange={(e) => setCreateForm({ ...createForm, appointment_date: e.target.value })}
+                required
+                min={new Date(Date.now() + 3600000).toISOString().slice(0, 16)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="total_amount">Total Amount (KES)</Label>
+              <Input
+                id="total_amount"
+                type="number"
+                step="0.01"
+                value={createForm.total_amount}
+                onChange={(e) => setCreateForm({ ...createForm, total_amount: e.target.value })}
+                placeholder="Leave empty to use service default price"
+              />
+              <p className="text-xs text-slate-500">
+                Override the service's default price for this appointment. Leave empty to use the default.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="notes">Notes (Optional)</Label>
+              <Textarea
+                id="notes"
+                value={createForm.notes}
+                onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
+                rows={3}
+                placeholder="Any special instructions or concerns..."
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateDialogOpen(false)} disabled={createMutation.isPending}>
+              Cancel
+            </Button>
+            <Button onClick={submitCreate} disabled={createMutation.isPending}>
+              {createMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Create Appointment
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

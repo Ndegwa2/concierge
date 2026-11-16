@@ -163,6 +163,8 @@ export interface Appointment {
   payment_status: 'pending' | 'paid' | 'refunded' | 'failed';
   reminder_sent?: boolean;
   overdue_notified?: boolean;
+  created_at?: string;
+  updated_at?: string;
   vehicle?: Vehicle;
   service?: Service;
   customer?: { id: number; name: string; phone: string };
