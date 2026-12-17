@@ -6,7 +6,7 @@ from flask import Blueprint, request, jsonify, g, send_file
 from flask_jwt_extended import jwt_required
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.catalog.models import Service
 from app.services.vehicles.models import Vehicle
@@ -29,6 +29,7 @@ invoices_bp = Blueprint('invoices', __name__)
 @invoices_bp.route('/<int:appointment_id>/send-invoice', methods=['POST'])
 @jwt_required()
 @role_required('admin', 'employee', 'customer')
+@limiter.limit("20 per minute")
 def send_invoice(appointment_id):
     request_id = g.get('request_id', 'unknown')
     try:

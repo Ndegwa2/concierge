@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify, g
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.catalog.models import Service, DiscountCode
 from app.services.vehicles.models import Vehicle
@@ -118,6 +118,7 @@ def get_appointment(appointment_id):
 @appointments_bp.route('/', methods=['POST'])
 @jwt_required()
 @role_required('customer', 'admin')
+@limiter.limit("20 per minute")
 def create_appointment():
     request_id = g.get('request_id', 'unknown')
     try:
@@ -169,6 +170,7 @@ def create_appointment():
 @appointments_bp.route('/<int:appointment_id>', methods=['PUT'])
 @jwt_required()
 @role_required('admin', 'customer', 'employee')
+@limiter.limit("30 per minute")
 def update_appointment(appointment_id):
     try:
         current_user = get_current_user()
@@ -211,6 +213,7 @@ def update_appointment(appointment_id):
 @appointments_bp.route('/<int:appointment_id>', methods=['DELETE'])
 @jwt_required()
 @role_required('admin', 'customer')
+@limiter.limit("20 per minute")
 def cancel_appointment(appointment_id):
     try:
         current_user = get_current_user()
@@ -245,6 +248,7 @@ def cancel_appointment(appointment_id):
 @appointments_bp.route('/<int:appointment_id>/confirm-return', methods=['POST'])
 @jwt_required()
 @role_required('customer', 'admin')
+@limiter.limit("20 per minute")
 def confirm_vehicle_return(appointment_id):
     request_id = g.get('request_id', 'unknown')
     try:

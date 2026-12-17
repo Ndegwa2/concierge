@@ -4,7 +4,7 @@ from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import SQLAlchemyError
 from pathlib import Path
 
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.employees.models import Employee
 from app.services.fleets.models import Company, FleetVehicle, FleetExpense, Invoice, InvoiceLineItem
@@ -57,6 +57,7 @@ def list_companies():
 @fleets_bp.route('/companies', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def create_company():
     try:
         data = request.get_json(silent=True) or {}
@@ -90,6 +91,7 @@ def get_company(company_id):
 @fleets_bp.route('/companies/<int:company_id>', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_company(company_id):
     try:
         data = request.get_json(silent=True) or {}
@@ -111,6 +113,7 @@ def update_company(company_id):
 @fleets_bp.route('/companies/<int:company_id>', methods=['DELETE'])
 @jwt_required()
 @admin_required
+@limiter.limit("10 per minute")
 def delete_company(company_id):
     try:
         svc_delete_company(company_id)
@@ -137,6 +140,7 @@ def list_company_vehicles(company_id):
 @fleets_bp.route('/companies/<int:company_id>/vehicles', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def create_company_vehicle(company_id):
     try:
         data = request.get_json(silent=True) or {}
@@ -158,6 +162,7 @@ def create_company_vehicle(company_id):
 @fleets_bp.route('/vehicles/<int:vehicle_id>', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_fleet_vehicle(vehicle_id):
     try:
         data = request.get_json(silent=True) or {}
@@ -179,6 +184,7 @@ def update_fleet_vehicle(vehicle_id):
 @fleets_bp.route('/vehicles/<int:vehicle_id>', methods=['DELETE'])
 @jwt_required()
 @admin_required
+@limiter.limit("10 per minute")
 def delete_fleet_vehicle(vehicle_id):
     try:
         svc_delete_fleet_vehicle(vehicle_id)
@@ -205,6 +211,7 @@ def list_company_expenses(company_id):
 @fleets_bp.route('/companies/<int:company_id>/expenses', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def create_company_expense(company_id):
     try:
         data = request.get_json(silent=True) or {}
@@ -250,6 +257,7 @@ def list_company_invoices(company_id):
 @fleets_bp.route('/companies/<int:company_id>/invoices', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def generate_company_invoice(company_id):
     try:
         data = request.get_json(silent=True) or {}
@@ -304,6 +312,7 @@ def download_fleet_invoice_pdf(invoice_id):
 @fleets_bp.route('/invoices/<int:invoice_id>/send', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def send_fleet_invoice(invoice_id):
     try:
         svc_send_fleet_invoice(invoice_id)
@@ -320,6 +329,7 @@ def send_fleet_invoice(invoice_id):
 @fleets_bp.route('/companies/bulk-statement', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("10 per minute")
 def bulk_generate_statements():
     try:
         data = request.get_json(silent=True) or {}

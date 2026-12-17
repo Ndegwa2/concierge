@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify, g
 from flask_jwt_extended import jwt_required
-from app import db
+from app import db, limiter
 from app.utils.decorators import admin_required, employee_required, role_required, get_current_user
 from .service import (
     start_assignment,
@@ -57,6 +57,7 @@ def _enrich_assignment(assignment):
 @workflow_bp.route('/assignments/<int:assignment_id>/start', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def start_assignment_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -97,6 +98,7 @@ def get_checklist_route(assignment_id):
 @workflow_bp.route('/assignments/<int:assignment_id>/checklist', methods=['PUT'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def create_or_update_checklist_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -123,6 +125,7 @@ def create_or_update_checklist_route(assignment_id):
 @workflow_bp.route('/assignments/<int:assignment_id>/checklist/submit', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def submit_checklist_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -187,6 +190,7 @@ def create_work_record_route(assignment_id):
 @workflow_bp.route('/work-records/<int:work_record_id>', methods=['PUT'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def update_work_record_route(work_record_id):
     try:
         current_user = get_current_user()
@@ -210,6 +214,7 @@ def update_work_record_route(work_record_id):
 @workflow_bp.route('/assignments/<int:assignment_id>/work-record/submit', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def submit_work_record_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -232,6 +237,7 @@ def submit_work_record_route(assignment_id):
 @workflow_bp.route('/assignments/<int:assignment_id>/work-record/verify', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def verify_work_record_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -258,6 +264,7 @@ def verify_work_record_route(assignment_id):
 @workflow_bp.route('/assignments/<int:assignment_id>/invoice', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def generate_invoice_route(assignment_id):
     try:
         current_user = get_current_user()
@@ -295,6 +302,7 @@ def get_invoice_route(appointment_id):
 @workflow_bp.route('/invoices/<int:invoice_id>/send', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def send_invoice_route(invoice_id):
     try:
         invoice = Invoice.query.get(invoice_id)

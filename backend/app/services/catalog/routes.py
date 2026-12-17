@@ -1,9 +1,9 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from app import db
+from app import db, limiter
 from app.services.catalog.models import Service, DiscountCode
 from app.utils.decorators import admin_required, role_required
-from app.utils.cache import cache_get, cache_set, cache_delete, cache_delete_pattern, REDIS_LONG_TTL
+from app.utils.cache import cache_get, cache_set, cache_delete, cache_delete_pattern, safe_cache_segment, REDIS_LONG_TTL
 from app.utils.db_router import get_read_model_query
 from .service import get_services_query, get_categories_query, get_discounts_query, get_discount_by_code_query, create_service as svc_create_service, update_service as svc_update_service, delete_service as svc_delete_service
 from datetime import datetime, timezone
@@ -17,7 +17,7 @@ services_bp = Blueprint('services', __name__)
 @services_bp.route('/', methods=['GET'])
 def get_services():
     try:
-        cache_key = f"services:all:{request.args.get('category','')}:{request.args.get('min_price','')}:{request.args.get('max_price','')}:{request.args.get('search','')}"
+        cache_key = f"services:all:{safe_cache_segment(request.args.get('category'))}:{safe_cache_segment(request.args.get('min_price'))}:{safe_cache_segment(request.args.get('max_price'))}:{safe_cache_segment(request.args.get('search'))}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -226,6 +226,7 @@ def get_discount(code):
 @services_bp.route('/admin/services', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def create_service():
     try:
         data = request.get_json()
@@ -261,6 +262,7 @@ def create_service():
 @services_bp.route('/admin/services/<int:service_id>', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_service(service_id):
     try:
         data = request.get_json()
@@ -289,6 +291,7 @@ def update_service(service_id):
 @services_bp.route('/admin/services/<int:service_id>', methods=['DELETE'])
 @jwt_required()
 @admin_required
+@limiter.limit("10 per minute")
 def delete_service(service_id):
     try:
         svc_delete_service(service_id)

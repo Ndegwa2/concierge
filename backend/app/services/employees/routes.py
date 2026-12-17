@@ -1,12 +1,12 @@
 from flask import Blueprint, request, jsonify, Response
 from flask_jwt_extended import jwt_required
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.employees.models import Employee, EmployeeDocument, EmployeeTimeLog, TimeOffRequest, IssueReport
 from app.services.appointments.models import Appointment, Assignment
 from app.services.catalog.models import Service
 from app.utils.decorators import admin_required, employee_required, role_required, get_current_user
-from app.utils.cache import cache_get, cache_set, cache_delete, cache_delete_pattern, REDIS_SHORT_TTL, REDIS_LONG_TTL
+from app.utils.cache import cache_get, cache_set, cache_delete, cache_delete_pattern, safe_cache_segment, REDIS_SHORT_TTL, REDIS_LONG_TTL
 from .service import (
     register_employee as svc_register_employee,
     get_all_employees_query,
@@ -52,6 +52,7 @@ employees_bp = Blueprint('employees', __name__)
 @employees_bp.route('/admin/employees', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def register_employee():
     try:
         data = request.get_json()
@@ -88,7 +89,7 @@ def get_all_employees():
         search = request.args.get('search')
         department = request.args.get('department')
 
-        cache_key = f"employees:all:{status or 'all'}:{location or 'all'}:{search or 'all'}:{department or 'all'}"
+        cache_key = f"employees:all:{safe_cache_segment(status or 'all')}:{safe_cache_segment(location or 'all')}:{safe_cache_segment(search or 'all')}:{safe_cache_segment(department or 'all')}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -209,6 +210,7 @@ def deactivate_employee(employee_id):
 @employees_bp.route('/admin/employees/<int:employee_id>/status', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_employee_status(employee_id):
     try:
         data = request.get_json()
@@ -237,6 +239,7 @@ def update_employee_status(employee_id):
 @employees_bp.route('/admin/employees/<int:employee_id>/documents', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def upload_employee_document(employee_id):
     try:
         file = request.files['file']
@@ -381,6 +384,7 @@ def export_employees_csv():
 @employees_bp.route('/admin/employees/<int:employee_id>/account-status', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_employee_account_status(employee_id):
     try:
         data = request.get_json()
@@ -586,7 +590,7 @@ def get_my_assignments():
     try:
         current_user = get_current_user()
         
-        cache_key = f"employee:assignments:{current_user['id']}:{request.args.get('status') or 'all'}"
+        cache_key = f"employee:assignments:{current_user['id']}:{safe_cache_segment(request.args.get('status') or 'all')}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -650,6 +654,7 @@ def update_assignment_status(assignment_id):
 @employees_bp.route('/pos/checkout', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("10 per minute")
 def pos_checkout():
     """Employee-side POS checkout. Creates an invoice in
     'pending_verification' state linked to the employee's assignment and
@@ -751,7 +756,7 @@ def get_my_schedule():
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
 
-        cache_key = f"employee:schedule:{current_user['id']}:{start_date or 'any'}:{end_date or 'any'}"
+        cache_key = f"employee:schedule:{current_user['id']}:{safe_cache_segment(start_date or 'any')}:{safe_cache_segment(end_date or 'any')}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -833,6 +838,7 @@ def update_my_profile():
 @employees_bp.route('/clock', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("30 per minute")
 def clock_in_out():
     try:
         current_user = get_current_user()
@@ -901,6 +907,7 @@ def get_time_logs():
 @employees_bp.route('/time-off', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("20 per minute")
 def request_time_off():
     try:
         current_user = get_current_user()
@@ -998,6 +1005,7 @@ def get_admin_time_off_requests():
 @employees_bp.route('/admin/time-off-requests/<int:request_id>/decision', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def decide_time_off_request(request_id):
     try:
         current_user = get_current_user()
@@ -1033,6 +1041,7 @@ def decide_time_off_request(request_id):
 @employees_bp.route('/issues', methods=['POST'])
 @jwt_required()
 @employee_required
+@limiter.limit("20 per minute")
 def report_issue():
     try:
         current_user = get_current_user()

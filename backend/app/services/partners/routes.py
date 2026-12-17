@@ -1,11 +1,11 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
-from app import db
+from app import db, limiter
 from app.services.catalog.models import Service
 from app.services.appointments.models import Appointment
 from app.services.partners.models import ServicePartner
 from app.utils.decorators import admin_required, role_required, get_current_user
-from app.utils.cache import cache_get, cache_set, cache_delete_pattern, REDIS_LONG_TTL, REDIS_SHORT_TTL
+from app.utils.cache import cache_get, cache_set, cache_delete_pattern, safe_cache_segment, REDIS_LONG_TTL, REDIS_SHORT_TTL
 from .service import (
     get_all_partners_query,
     get_partner_by_id,
@@ -37,7 +37,7 @@ def get_all_partners():
         min_rating = request.args.get('min_rating')
         search = request.args.get('search')
         
-        cache_key = f"partners:all:{service_type or 'all'}:{location or 'all'}:{min_rating or 'all'}:{search or 'all'}"
+        cache_key = f"partners:all:{safe_cache_segment(service_type or 'all')}:{safe_cache_segment(location or 'all')}:{safe_cache_segment(min_rating or 'all')}:{safe_cache_segment(search or 'all')}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -92,6 +92,7 @@ def get_partner(partner_id):
 @partners_bp.route('/admin', methods=['POST'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def create_partner():
     try:
         data = request.get_json()
@@ -133,7 +134,7 @@ def get_all_partners_admin():
         is_active = request.args.get('is_active')
         search = request.args.get('search')
 
-        cache_key = f"partners:admin:{is_active or 'all'}:{search or 'all'}"
+        cache_key = f"partners:admin:{safe_cache_segment(is_active or 'all')}:{safe_cache_segment(search or 'all')}"
         cached = cache_get(cache_key)
         if cached is not None:
             return jsonify(cached), 200
@@ -186,6 +187,7 @@ def get_partner_admin(partner_id):
 @partners_bp.route('/admin/<int:partner_id>', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_partner(partner_id):
     try:
         data = request.get_json()
@@ -213,6 +215,7 @@ def update_partner(partner_id):
 @partners_bp.route('/admin/<int:partner_id>', methods=['DELETE'])
 @jwt_required()
 @admin_required
+@limiter.limit("10 per minute")
 def delete_partner(partner_id):
     try:
         svc_delete_partner(partner_id)
@@ -236,6 +239,7 @@ def delete_partner(partner_id):
 @partners_bp.route('/admin/<int:partner_id>/activate', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def activate_partner(partner_id):
     try:
         partner = svc_activate_partner(partner_id)
@@ -262,6 +266,7 @@ def activate_partner(partner_id):
 @partners_bp.route('/admin/<int:partner_id>/services', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_partner_services(partner_id):
     try:
         data = request.get_json()
@@ -296,6 +301,7 @@ def update_partner_services(partner_id):
 @partners_bp.route('/admin/<int:partner_id>/rating', methods=['PUT'])
 @jwt_required()
 @admin_required
+@limiter.limit("20 per minute")
 def update_partner_rating(partner_id):
     try:
         data = request.get_json()

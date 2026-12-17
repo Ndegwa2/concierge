@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.notifications.models import Notification
 from app.utils.decorators import get_current_user
@@ -57,6 +57,7 @@ def get_notifications():
 
 @notifications_bp.route('/<int:notification_id>/read', methods=['PUT'])
 @jwt_required()
+@limiter.limit("30 per minute")
 def mark_notification_read(notification_id):
     try:
         current_user = get_current_user()
@@ -89,6 +90,7 @@ def mark_notification_read(notification_id):
 
 @notifications_bp.route('/read-all', methods=['PUT'])
 @jwt_required()
+@limiter.limit("20 per minute")
 def mark_all_notifications_read():
     try:
         current_user = get_current_user()

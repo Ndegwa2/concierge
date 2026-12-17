@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify, send_file
 from flask_jwt_extended import jwt_required
 
-from app import db
+from app import db, limiter
 from app.utils.decorators import role_required, get_current_user
 from app.utils.media_signing import verify_media_sig, sign_media_url
 from app.services.proof_of_work.service import (
@@ -23,6 +23,7 @@ proof_of_work_bp = Blueprint('proof_of_work', __name__)
 @proof_of_work_bp.route('/proof-of-work/media', methods=['POST'])
 @jwt_required()
 @role_required('employee', 'concierge', 'admin', 'super_admin')
+@limiter.limit("30 per minute")
 def upload_media():
     try:
         assignment_id = request.form.get('assignment_id')

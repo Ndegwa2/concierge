@@ -4,6 +4,7 @@ Redis Cache Utility Module for AutoConcierge
 Provides caching layer for database queries and computed data.
 Supports per-user and global cache keys with TTL.
 """
+import hashlib
 import json
 import os
 import time
@@ -14,6 +15,19 @@ from flask import current_app, g, request
 import redis as redis_lib
 
 logger = logging.getLogger(__name__)
+
+
+def safe_cache_segment(value: Optional[str]) -> str:
+    """Hash a user-controlled cache key segment to prevent key injection.
+
+    Embedding raw request parameters (which may contain ':' or other special
+    characters) directly into a Redis key lets an attacker fabricate keys that
+    collide with other users' cached data or cause cache fragmentation. Hashing
+    each segment keeps the key deterministic while neutralizing injection.
+    """
+    if value is None:
+        return "null"
+    return hashlib.sha256(str(value).encode()).hexdigest()[:16]
 
 _redis_client: Optional[redis_lib.Redis] = None
 

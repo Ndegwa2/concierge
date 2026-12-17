@@ -527,6 +527,7 @@ def refresh():
 
 @auth_bp.route('/logout', methods=['POST'])
 @jwt_required()
+@limiter.limit("30 per minute")
 def logout():
     try:
         jti = get_jwt()['jti']
@@ -997,6 +998,7 @@ def get_pending_employees():
 
 @auth_bp.route('/admin/approve-employee/<int:user_id>', methods=['POST'])
 @jwt_required()
+@limiter.limit("10 per minute")
 def approve_employee(user_id):
     try:
         current_user = get_current_user()
@@ -1230,6 +1232,7 @@ def admin_reset_user_password(user_id):
 
 @auth_bp.route('/admin/employees/<int:user_id>/status', methods=['PUT'])
 @jwt_required()
+@limiter.limit("20 per minute")
 def update_employee_status(user_id):
     try:
         current_user = get_current_user()

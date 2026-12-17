@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify, g
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from app import db
+from app import db, limiter
 from app.services.auth.models import User
 from app.services.vehicles.models import Vehicle
 from app.utils.decorators import get_current_user
@@ -77,6 +77,7 @@ def get_vehicle(vehicle_id):
 
 @vehicles_bp.route('/', methods=['POST'])
 @jwt_required()
+@limiter.limit("20 per minute")
 def create_vehicle():
     try:
         current_user = get_current_user()
@@ -111,6 +112,7 @@ def create_vehicle():
 
 @vehicles_bp.route('/<int:vehicle_id>', methods=['PUT'])
 @jwt_required()
+@limiter.limit("20 per minute")
 def update_vehicle(vehicle_id):
     try:
         current_user = get_current_user()
@@ -145,6 +147,7 @@ def update_vehicle(vehicle_id):
 
 @vehicles_bp.route('/<int:vehicle_id>', methods=['DELETE'])
 @jwt_required()
+@limiter.limit("10 per minute")
 def delete_vehicle(vehicle_id):
     try:
         current_user = get_current_user()
