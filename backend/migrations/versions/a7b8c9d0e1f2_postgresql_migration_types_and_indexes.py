@@ -321,7 +321,21 @@ def _upgrade_postgres():
     op.execute("ALTER TABLE services ADD COLUMN IF NOT EXISTS search_vector tsvector")
     op.execute("UPDATE services SET search_vector = setweight(to_tsvector('english', COALESCE(name, '')), 'A') || setweight(to_tsvector('english', COALESCE(description, '')), 'B')")
     op.execute("CREATE INDEX IF NOT EXISTS ix_services_search ON services USING GIN (search_vector)")
-    op.execute("CREATE TRIGGER IF NOT EXISTS trg_services_search_update BEFORE INSERT OR UPDATE ON services FOR EACH ROW EXECUTE FUNCTION tsvector_update_trigger(search_vector, 'pg_catalog.english', name, description)")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_trigger WHERE tgname = 'trg_services_search_update'
+            ) THEN
+                CREATE TRIGGER trg_services_search_update
+                BEFORE INSERT OR UPDATE ON services
+                FOR EACH ROW
+                EXECUTE FUNCTION tsvector_update_trigger(
+                    search_vector, 'pg_catalog.english', name, description
+                );
+            END IF;
+        END $$;
+        """)
 
 
 def _upgrade_sqlite():

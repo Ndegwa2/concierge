@@ -1,27 +1,33 @@
-app = "auto-concierge"
-primary_region = "iad"
+# fly.toml app configuration file generated for auto-concierge on 2026-12-17T12:59:33+03:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'auto-concierge'
+primary_region = 'iad'
+swap_size_mb = 512
 
 [build]
-  dockerfile = "Dockerfile.fly"
+  dockerfile = 'Dockerfile.fly'
 
 [env]
-  FLASK_ENV = "production"
-  PORT = "8000"
+  FLASK_ENV = 'production'
+  PORT = '8080'
 
 [deploy]
   release_command = "cd /app/backend && flask db upgrade"
 
 [[services]]
+  protocol = 'tcp'
   internal_port = 8080
-  protocol = "tcp"
 
   [[services.ports]]
     port = 8080
-    handlers = ["http"]
+    handlers = ['http']
 
   [[services.checks]]
-    type = "http"
-    path = "/health"
-    interval = "10s"
-    timeout = "2s"
+    type = 'http'
+    path = '/api/health'
+    interval = '10s'
+    timeout = '2s'
     retries = 3

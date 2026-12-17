@@ -96,6 +96,8 @@ def upgrade():
 
     inspector = sa.inspect(bind)
     for name, table_name, columns in INDEXES:
+        if not inspector.has_table(table_name):
+            continue
         existing = {ix['name'] for ix in inspector.get_indexes(table_name)}
         if name in existing:
             continue
@@ -117,6 +119,9 @@ def downgrade():
     _drop_check_constraints(INVOICE_TYPE_CONSTRAINT_NAMES, 'invoices')
 
     for name, table_name, columns in INDEXES:
-        existing = {ix['name'] for ix in sa.inspect(op.get_bind()).get_indexes(table_name)}
+        bind = op.get_bind()
+        if not sa.inspect(bind).has_table(table_name):
+            continue
+        existing = {ix['name'] for ix in sa.inspect(bind).get_indexes(table_name)}
         if name in existing:
             op.drop_index(name, table_name=table_name)

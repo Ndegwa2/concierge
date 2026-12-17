@@ -16,7 +16,20 @@ branch_labels = None
 depends_on = None
 
 
+def _ensure_payments_indexes():
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_appointment_id ON payments (appointment_id)')
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_invoice_id ON payments (invoice_id)')
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_invoice_status ON payments (invoice_id, status)')
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_status ON payments (status)')
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_user_id ON payments (user_id)')
+    op.execute('CREATE INDEX IF NOT EXISTS ix_payments_user_status ON payments (user_id, status)')
+    op.execute('CREATE UNIQUE INDEX IF NOT EXISTS ix_payments_payment_reference ON payments (payment_reference)')
+
+
 def upgrade():
+    if sa.inspect(op.get_bind()).has_table('payments'):
+        _ensure_payments_indexes()
+        return
     op.create_table(
         'payments',
         sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),

@@ -1,4 +1,4 @@
-from flask import Flask, request, g, jsonify, redirect
+from flask import Flask, request, g, jsonify, redirect, send_from_directory
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_jwt_extended import JWTManager
@@ -459,6 +459,15 @@ def create_app(config_class=None):
             payload['database'] = pool_info
 
         return jsonify(payload), 200
+
+    # Serve frontend static files (Vite build output) for non-API routes
+    @app.route('/', defaults={'path': ''})
+    @app.route('/<path:path>')
+    def serve_frontend(path):
+        static_folder = '/app/dist'
+        if path != '' and os.path.exists(os.path.join(static_folder, path)):
+            return send_from_directory(static_folder, path)
+        return send_from_directory(static_folder, 'index.html')
 
     return app
 

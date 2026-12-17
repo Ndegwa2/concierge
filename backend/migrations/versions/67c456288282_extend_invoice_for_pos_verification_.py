@@ -44,13 +44,13 @@ def upgrade():
 
 
 def downgrade():
+    op.execute('DROP INDEX IF EXISTS ix_invoices_status_created')
+    op.execute('DROP INDEX IF EXISTS ix_invoices_verified_by_user_id')
+    op.execute('DROP INDEX IF EXISTS ix_invoices_processed_by_user_id')
+
     with op.batch_alter_table('invoices', schema=None) as batch_op:
         batch_op.drop_constraint('fk_invoices_processed_by_user_id_users', type_='foreignkey')
         batch_op.drop_constraint('fk_invoices_verified_by_user_id_users', type_='foreignkey')
-
-        batch_op.drop_index('ix_invoices_status_created')
-        batch_op.drop_index(batch_op.f('ix_invoices_verified_by_user_id'))
-        batch_op.drop_index(batch_op.f('ix_invoices_processed_by_user_id'))
 
         batch_op.alter_column(
             'status',

@@ -1,7 +1,7 @@
 """Add CHECK constraints for rating and status fields
 
 Revision ID: 1f36b4fa2c3f
-Revises: 
+Revises: 98986aad06ff
 Create Date: 2026-05-28 09:00:40.207515
 
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = '1f36b4fa2c3f'
-down_revision = None
+down_revision = '98986aad06ff'
 branch_labels = None
 depends_on = None
 
@@ -19,7 +19,10 @@ depends_on = None
 def upgrade():
     # Use batch mode for SQLite compatibility
     with op.batch_alter_table('appointments', schema=None) as batch_op:
-        batch_op.create_check_constraint('chk_appointment_status', "status IN ('scheduled', 'completed', 'cancelled', 'rescheduled')")
+        batch_op.create_check_constraint(
+            'chk_appointment_status',
+            "status IN ('scheduled', 'confirmed', 'in-progress', 'completed', 'cancelled', 'rescheduled', 'overdue')",
+        )
 
     with op.batch_alter_table('employees', schema=None) as batch_op:
         batch_op.create_check_constraint('chk_employee_status', "status IN ('active', 'off-duty', 'suspended', 'terminated')")
