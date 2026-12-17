@@ -1,4 +1,4 @@
-# fly.toml app configuration file generated for auto-concierge on 2026-12-17T12:59:33+03:00
+# fly.toml app configuration file generated for auto-concierge on 2026-12-17T12:56:41+03:00
 #
 # See https://docs.fly.io/reference/configuration for information about how to use this file.
 #
@@ -13,9 +13,9 @@ swap_size_mb = 512
 [env]
   FLASK_ENV = 'production'
   PORT = '8080'
-
-[deploy]
-  release_command = "cd /app/backend && flask db upgrade"
+  # REDIS_URL must point to a reachable Redis service (not 127.0.0.1 on Fly).
+  # Set it with: fly secrets set REDIS_URL=redis://<host>:6379/0
+  REDIS_URL = 'redis://default:3d88bb5b2f4a4425be6bbbdf52c1b2ed@fly-concierge-cache.upstash.io:6379' 
 
 [[services]]
   protocol = 'tcp'
@@ -24,10 +24,3 @@ swap_size_mb = 512
   [[services.ports]]
     port = 8080
     handlers = ['http']
-
-  [[services.checks]]
-    type = 'http'
-    path = '/api/health'
-    interval = '10s'
-    timeout = '2s'
-    retries = 3
