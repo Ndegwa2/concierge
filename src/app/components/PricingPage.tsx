@@ -653,7 +653,7 @@ export function PricingPage({ onNavigate }: PricingPageProps) {
                 </li>
                 <li className="flex items-center gap-3">
                   <Phone className="h-5 w-5 text-slate-500 shrink-0" />
-                  <span>+254 700 000 000</span>
+                  <span>+254717540110</span>
                 </li>
               </ul>
             </div>
